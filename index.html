@@ -1,0 +1,1201 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Leitor e Editor EPUB Avançado</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  
+  <style>
+    :root {
+      --bg-color: #f4f4f9;
+      --reader-bg: #ffffff;
+      --text-color: #222222;
+      --border-color: #dddddd;
+      --accent-color: #2563eb;
+      --danger-color: #dc2626;
+      --highlight-bg: #fef08a;
+      --highlight-text: #000000;
+    }
+
+    body.dark-theme {
+      --bg-color: #121212;
+      --reader-bg: #1e1e1e;
+      --text-color: #e0e0e0;
+      --border-color: #333333;
+      --accent-color: #60a5fa;
+      --highlight-bg: #854d0e;
+      --highlight-text: #ffffff;
+    }
+
+    body.sepia-theme {
+      --bg-color: #f4ecd8;
+      --reader-bg: #fbf5e6;
+      --text-color: #5b4636;
+      --border-color: #e0d3b8;
+      --accent-color: #8c6239;
+      --highlight-bg: #fde047;
+      --highlight-text: #3b2d22;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: Georgia, "Times New Roman", serif;
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+      transition: background-color 0.2s, color 0.2s;
+    }
+
+    header {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 20px;
+      background-color: var(--reader-bg);
+      border-bottom: 1px solid var(--border-color);
+      gap: 10px;
+      flex-wrap: wrap;
+      z-index: 20;
+    }
+
+    .controls-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button, select, label.file-btn {
+      padding: 6px 12px;
+      font-size: 13px;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      cursor: pointer;
+      transition: all 0.2s;
+      font-weight: 500;
+    }
+
+    button:hover, label.file-btn:hover {
+      opacity: 0.85;
+    }
+
+    button:disabled, select:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    label.file-btn {
+      background-color: var(--accent-color);
+      color: #ffffff;
+      border: none;
+    }
+
+    button.active {
+      background-color: var(--accent-color);
+      color: #ffffff;
+      border-color: var(--accent-color);
+    }
+
+    button.export-btn {
+      background-color: #16a34a;
+      color: #ffffff;
+      border: none;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    #book-title {
+      font-weight: 600;
+      font-size: 14px;
+      max-width: 220px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #tts-bar {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 8px 20px;
+      background-color: var(--bg-color);
+      border-bottom: 1px solid var(--border-color);
+      font-size: 13px;
+      z-index: 15;
+      flex-wrap: wrap;
+    }
+
+    #tts-bar.visible {
+      display: flex;
+    }
+
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 30px 20px;
+      scroll-behavior: smooth;
+    }
+
+    #unified-container {
+      max-width: 780px;
+      margin: 0 auto;
+      background-color: var(--reader-bg);
+      padding: 50px 60px;
+      box-shadow: 0 2px 20px rgba(0,0,0,0.06);
+      border-radius: 4px;
+      min-height: 100%;
+      line-height: 1.75;
+      font-size: 18px;
+    }
+
+    .epub-section {
+      position: relative;
+      padding-bottom: 40px;
+      margin-bottom: 40px;
+      border-bottom: 1px dashed var(--border-color);
+    }
+
+    .epub-section:last-child {
+      border-bottom: none;
+    }
+
+    .epub-section img, .epub-section svg {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 20px auto;
+    }
+
+    .epub-section a {
+      color: var(--accent-color);
+      text-decoration: underline;
+    }
+
+    .epub-section p, 
+    .epub-section h1, 
+    .epub-section h2, 
+    .epub-section h3, 
+    .epub-section h4, 
+    .epub-section li, 
+    .epub-section blockquote, 
+    .epub-section div, 
+    .epub-section span {
+      position: relative;
+      border-radius: 4px;
+      transition: background-color 0.15s;
+    }
+
+    .epub-section p,
+    .epub-section h1,
+    .epub-section h2,
+    .epub-section h3,
+    .epub-section h4,
+    .epub-section li,
+    .epub-section blockquote {
+      margin-bottom: 1em;
+    }
+
+    .tts-reading {
+      background-color: var(--highlight-bg) !important;
+      color: var(--highlight-text) !important;
+      border-radius: 4px;
+    }
+
+    body.edit-mode .epub-section {
+      border: 1px dashed var(--accent-color);
+      padding: 25px;
+      border-radius: 8px;
+    }
+
+    .delete-section-btn {
+      display: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--danger-color);
+      color: white;
+      border: none;
+      padding: 4px 10px;
+      font-size: 12px;
+      margin-bottom: 15px;
+    }
+
+    body.edit-mode .delete-section-btn {
+      display: inline-block;
+    }
+
+    body.edit-mode [data-editable-block]:hover {
+      outline: 2px solid var(--danger-color);
+      background-color: rgba(220, 38, 38, 0.08);
+      cursor: pointer;
+    }
+
+    body.edit-mode [data-editable-block]:hover::after {
+      content: "Clique para excluir este bloco";
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      position: absolute;
+      right: 6px;
+      top: -22px;
+      background: var(--danger-color);
+      color: white;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      z-index: 10;
+    }
+
+    #welcome-screen {
+      text-align: center;
+      padding: 80px 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #welcome-screen h2 {
+      margin-bottom: 10px;
+    }
+
+    #welcome-screen p {
+      opacity: 0.7;
+      max-width: 460px;
+      margin: 0 auto;
+    }
+
+    #selection-tts-popup {
+      position: fixed;
+      display: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--accent-color);
+      color: white;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 20px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+      z-index: 100;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="controls-group">
+      <label for="file-input" class="file-btn">Abrir .EPUB</label>
+      <input type="file" id="file-input" accept=".epub">
+      <span id="book-title">Nenhum livro carregado</span>
+    </div>
+
+    <div class="controls-group">
+      <select id="toc" disabled>
+        <option value="">Sumário / Capítulos...</option>
+      </select>
+    </div>
+
+    <div class="controls-group">
+      <button id="toggle-tts" disabled title="Iniciar leitura em voz alta">🔊 Ler em Voz Alta</button>
+      <button id="toggle-edit" disabled title="Ativar/Desativar Edição">✏️ Editar</button>
+      <button id="export-epub" class="export-btn" disabled title="Baixar EPUB modificado">💾 Baixar .EPUB</button>
+    </div>
+
+    <div class="controls-group">
+      <button id="font-dec">A-</button>
+      <button id="font-inc">A+</button>
+      <select id="theme-select">
+        <option value="light">Claro</option>
+        <option value="sepia">Sépia</option>
+        <option value="dark">Escuro</option>
+      </select>
+    </div>
+  </header>
+
+  <div id="tts-bar">
+    <button id="tts-play-pause">⏸️ Pausar</button>
+    <button id="tts-stop">⏹️ Parar</button>
+    <label>Voz: <select id="tts-voice"></select></label>
+    <label>Velocidade: 
+      <select id="tts-rate">
+        <option value="0.8">0.8x</option>
+        <option value="1" selected>1.0x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+        <option value="2">2.0x</option>
+      </select>
+    </label>
+    <span id="tts-status" style="opacity: 0.7;">Pronto</span>
+  </div>
+
+  <button id="selection-tts-popup">🔊 Ler a partir daqui</button>
+
+  <main id="scroll-area">
+    <div id="unified-container">
+      <div id="welcome-screen">
+        <h2>Leitor & Editor EPUB Unificado</h2>
+        <p>Abra um arquivo <strong>.epub</strong> para carregar todos os capítulos em uma rolagem vertical contínua, editar parágrafos/seções e ouvir o livro em voz alta.</p>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const STORAGE_VOICE_KEY = 'epub_reader_tts_voice';
+
+    let zip = null;
+    let opfPath = '';
+    let opfDir = '';
+    let opfDoc = null;
+    let ncxPath = null;
+    let ncxDoc = null;
+    let navPath = null;
+    let navDoc = null;
+    let spineItems = [];
+    let pathToSectionMap = new Map();
+    let blobUrls = [];
+    let currentFontSize = 18;
+    let isEditMode = false;
+    let hasModifications = false;
+    let originalFileName = 'livro';
+
+    const scrollArea = document.getElementById('scroll-area');
+    const fileInput = document.getElementById('file-input');
+    const container = document.getElementById('unified-container');
+    const titleEl = document.getElementById('book-title');
+    const tocSelect = document.getElementById('toc');
+    const toggleEditBtn = document.getElementById('toggle-edit');
+    const exportBtn = document.getElementById('export-epub');
+    const toggleTtsBtn = document.getElementById('toggle-tts');
+    const ttsBar = document.getElementById('tts-bar');
+    const selectionPopup = document.getElementById('selection-tts-popup');
+
+    function resolvePath(baseDir, relativePath) {
+      if (!relativePath) return '';
+      if (!baseDir) return relativePath.replace(/^\/+/, '');
+      const stack = baseDir.split('/').filter(Boolean);
+      const parts = relativePath.split('/');
+      for (const part of parts) {
+        if (!part || part === '.') continue;
+        if (part === '..') stack.pop();
+        else stack.push(part);
+      }
+      return stack.join('/');
+    }
+
+    function getDirName(path) {
+      const idx = path.lastIndexOf('/');
+      return idx === -1 ? '' : path.substring(0, idx);
+    }
+
+    function normalizeZipPath(path) {
+      return decodeURIComponent((path || '').split('#')[0]).replace(/^\/+/, '');
+    }
+
+    function navigateToEpubTarget(rawHref, baseDir = '') {
+      if (!rawHref) return false;
+      if (/^(https?:|mailto:|tel:|javascript:)/i.test(rawHref)) {
+        return false;
+      }
+
+      const [filePart, anchorPart] = rawHref.split('#');
+      const cleanFile = decodeURIComponent(filePart || '');
+      const anchorId = anchorPart ? decodeURIComponent(anchorPart) : '';
+
+      let targetSection = null;
+      if (cleanFile) {
+        const resolved = resolvePath(baseDir, cleanFile);
+        targetSection = pathToSectionMap.get(resolved)
+          || spineItems.find(item => item.fullPath.endsWith(cleanFile) || item.href.endsWith(cleanFile))?.sectionEl
+          || null;
+      }
+
+      let targetEl = null;
+      if (anchorId) {
+        const scope = targetSection || container;
+        targetEl = scope.querySelector(`[id="${CSS.escape(anchorId)}"], [name="${CSS.escape(anchorId)}"]`)
+          || container.querySelector(`[id="${CSS.escape(anchorId)}"], [name="${CSS.escape(anchorId)}"]`);
+      }
+
+      const destination = targetEl || targetSection;
+      if (destination) {
+        destination.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return true;
+      }
+      return false;
+    }
+
+    // =========================================================================
+    // 1. CARREGAMENTO E EXTRAÇÃO DO SPINE EM FLUXO CONTÍNUO
+    // =========================================================================
+    async function loadEpub(file) {
+      if (!file) return;
+      stopTTS();
+      blobUrls.forEach(url => URL.revokeObjectURL(url));
+      blobUrls = [];
+      spineItems = [];
+      pathToSectionMap.clear();
+      hasModifications = false;
+      originalFileName = file.name.replace(/\.epub$/i, '');
+
+      const arrayBuffer = await file.arrayBuffer();
+      zip = await JSZip.loadAsync(arrayBuffer);
+
+      const containerXmlText = await zip.file('META-INF/container.xml').async('text');
+      const parser = new DOMParser();
+      const containerDoc = parser.parseFromString(containerXmlText, 'application/xml');
+      opfPath = containerDoc.querySelector('rootfile').getAttribute('full-path');
+      opfDir = getDirName(opfPath);
+
+      const opfText = await zip.file(opfPath).async('text');
+      opfDoc = parser.parseFromString(opfText, 'application/xml');
+
+      const bookTitle = opfDoc.querySelector('metadata title, dc\\:title')?.textContent || originalFileName;
+      titleEl.textContent = bookTitle;
+
+      const manifest = {};
+      opfDoc.querySelectorAll('manifest > item').forEach(item => {
+        const id = item.getAttribute('id');
+        const href = decodeURIComponent(item.getAttribute('href'));
+        const mediaType = item.getAttribute('media-type');
+        const properties = item.getAttribute('properties') || '';
+        const fullPath = resolvePath(opfDir, href);
+        manifest[id] = { id, href, fullPath, mediaType, properties };
+
+        if (mediaType === 'application/x-dtbncx+xml') {
+          ncxPath = fullPath;
+        }
+        if (properties.includes('nav')) {
+          navPath = fullPath;
+        }
+      });
+
+      ncxDoc = (ncxPath && zip.file(ncxPath))
+        ? parser.parseFromString(await zip.file(ncxPath).async('text'), 'application/xml')
+        : null;
+
+      navDoc = (navPath && zip.file(navPath))
+        ? parser.parseFromString(await zip.file(navPath).async('text'), 'application/xhtml+xml')
+        : null;
+
+      container.innerHTML = '';
+      tocSelect.innerHTML = '<option value="">Ir para o capítulo...</option>';
+
+      const itemrefs = Array.from(opfDoc.querySelectorAll('spine > itemref'));
+      let blockCounter = 0;
+
+      for (let i = 0; i < itemrefs.length; i++) {
+        const idref = itemrefs[i].getAttribute('idref');
+        const manifestItem = manifest[idref];
+        if (!manifestItem || !zip.file(manifestItem.fullPath)) continue;
+
+        const rawContent = await zip.file(manifestItem.fullPath).async('text');
+        const isXhtml = manifestItem.mediaType.includes('xhtml');
+        const sectionDoc = parser.parseFromString(rawContent, isXhtml ? 'application/xhtml+xml' : 'text/html');
+
+        const sectionEl = document.createElement('section');
+        sectionEl.className = 'epub-section';
+        sectionEl.id = `spine-sec-${i}`;
+        sectionEl.dataset.spineIndex = i;
+        sectionEl.dataset.fullPath = manifestItem.fullPath;
+
+        const spineObj = {
+          index: i,
+          idref: idref,
+          href: manifestItem.href,
+          fullPath: manifestItem.fullPath,
+          sectionDir: getDirName(manifestItem.fullPath),
+          doc: sectionDoc,
+          sectionEl: sectionEl,
+          isXhtml: isXhtml,
+          deleted: false
+        };
+        spineItems.push(spineObj);
+        pathToSectionMap.set(manifestItem.fullPath, sectionEl);
+
+        const delSecBtn = document.createElement('button');
+        delSecBtn.className = 'delete-section-btn';
+        delSecBtn.textContent = `🗑️ Excluir esta seção/capítulo inteiro (${manifestItem.href})`;
+        delSecBtn.onclick = () => deleteEntireSection(i, sectionEl);
+        sectionEl.appendChild(delSecBtn);
+
+        const bodyClone = sectionDoc.body.cloneNode(true);
+
+        const images = bodyClone.querySelectorAll('img, image');
+        for (const img of images) {
+          const srcAttr = img.getAttribute('src') || img.getAttribute('xlink:href');
+          if (srcAttr && !srcAttr.startsWith('http') && !srcAttr.startsWith('data:')) {
+            const imgZipPath = resolvePath(spineObj.sectionDir, decodeURIComponent(srcAttr.split('#')[0]));
+            const imgFile = zip.file(imgZipPath);
+            if (imgFile) {
+              const blob = await imgFile.async('blob');
+              const url = URL.createObjectURL(blob);
+              blobUrls.push(url);
+              if (img.hasAttribute('src')) img.setAttribute('src', url);
+              if (img.hasAttribute('xlink:href')) img.setAttribute('xlink:href', url);
+            }
+          }
+        }
+
+        bodyClone.querySelectorAll('a[href]').forEach(a => {
+          const hrefVal = a.getAttribute('href');
+          a.dataset.epubHref = hrefVal;
+          a.dataset.sectionDir = spineObj.sectionDir;
+        });
+
+        const structuralTags = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'BLOCKQUOTE']);
+        const ignoredTags = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'PATH']);
+
+        function hasDirectTextContent(el) {
+          return Array.from(el.childNodes).some(
+            node => node.nodeType === Node.TEXT_NODE && node.textContent.replace(/\s+/g, ' ').trim().length > 0
+          );
+        }
+
+        const originalCandidates = Array.from(sectionDoc.body.querySelectorAll('*')).filter(el => {
+          if (ignoredTags.has(el.tagName)) return false;
+          if (structuralTags.has(el.tagName)) return true;
+          if ((el.tagName === 'DIV' || el.tagName === 'SPAN') && hasDirectTextContent(el)) return true;
+          return false;
+        });
+
+        const clonedCandidates = Array.from(bodyClone.querySelectorAll('*')).filter(el => {
+          if (ignoredTags.has(el.tagName)) return false;
+          if (structuralTags.has(el.tagName)) return true;
+          if ((el.tagName === 'DIV' || el.tagName === 'SPAN') && hasDirectTextContent(el)) return true;
+          return false;
+        });
+
+        clonedCandidates.forEach((cloneEl, idx) => {
+          const origEl = originalCandidates[idx];
+          if (!origEl) return;
+          cloneEl.dataset.editableBlock = `blk-${blockCounter++}`;
+          cloneEl.dataset.spineIndex = i;
+          cloneEl._originalNode = origEl;
+        });
+
+        while (bodyClone.firstChild) {
+          sectionEl.appendChild(bodyClone.firstChild);
+        }
+
+        container.appendChild(sectionEl);
+      }
+
+      populateTocDropdown();
+
+      tocSelect.disabled = false;
+      toggleEditBtn.disabled = false;
+      toggleTtsBtn.disabled = false;
+      exportBtn.disabled = false;
+    }
+
+    function populateTocDropdown() {
+      tocSelect.innerHTML = '<option value="">Ir para o capítulo...</option>';
+      const entries = [];
+
+      if (navDoc && navPath) {
+        const navDir = getDirName(navPath);
+        const tocNav = navDoc.querySelector('nav[epub\\:type="toc"], nav') || navDoc;
+        tocNav.querySelectorAll('a[href]').forEach(a => {
+          const label = a.textContent.replace(/\s+/g, ' ').trim();
+          const href = a.getAttribute('href');
+          if (label && href) {
+            entries.push({ label, href, baseDir: navDir });
+          }
+        });
+      }
+
+      if (entries.length === 0 && ncxDoc && ncxPath) {
+        const ncxDir = getDirName(ncxPath);
+        ncxDoc.querySelectorAll('navPoint').forEach(np => {
+          const label = np.querySelector('navLabel > text')?.textContent.replace(/\s+/g, ' ').trim();
+          const src = np.querySelector('content')?.getAttribute('src');
+          if (label && src) {
+            entries.push({ label, href: src, baseDir: ncxDir });
+          }
+        });
+      }
+
+      if (entries.length === 0) {
+        spineItems.forEach((item, idx) => {
+          if (item.deleted) return;
+          const heading = item.sectionEl.querySelector('h1, h2, h3')?.textContent.trim();
+          entries.push({
+            label: heading ? `${idx + 1}. ${heading}` : `Seção ${idx + 1} (${item.href})`,
+            href: item.href,
+            baseDir: opfDir
+          });
+        });
+      }
+
+      entries.forEach((entry, idx) => {
+        const opt = document.createElement('option');
+        opt.value = JSON.stringify({ href: entry.href, baseDir: entry.baseDir });
+        opt.textContent = `${idx + 1}. ${entry.label.substring(0, 55)}`;
+        tocSelect.appendChild(opt);
+      });
+    }
+
+    container.addEventListener('click', (e) => {
+      if (isEditMode) return;
+      const link = e.target.closest('a[href]');
+      if (!link) return;
+
+      const rawHref = link.dataset.epubHref || link.getAttribute('href');
+      if (/^(https?:|mailto:|tel:)/i.test(rawHref)) {
+        link.setAttribute('target', '_blank');
+        link.setAttribute('rel', 'noopener noreferrer');
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      const baseDir = link.dataset.sectionDir || '';
+      navigateToEpubTarget(rawHref, baseDir);
+    });
+
+    tocSelect.addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      try {
+        const { href, baseDir } = JSON.parse(e.target.value);
+        navigateToEpubTarget(href, baseDir);
+      } catch (_) {}
+    });
+
+    // =========================================================================
+    // 2. EDIÇÃO ESTRUTURAL E ATUALIZAÇÃO DOS ARQUIVOS DO EPUB
+    // =========================================================================
+    toggleEditBtn.addEventListener('click', () => {
+      isEditMode = !isEditMode;
+      document.body.classList.toggle('edit-mode', isEditMode);
+      toggleEditBtn.classList.toggle('active', isEditMode);
+      toggleEditBtn.textContent = isEditMode ? '✅ Concluir Edição' : '✏️ Editar';
+    });
+
+    container.addEventListener('click', (e) => {
+      if (!isEditMode) return;
+      const block = e.target.closest('[data-editable-block]');
+      if (!block) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (block._originalNode && block._originalNode.parentNode) {
+        block._originalNode.parentNode.removeChild(block._originalNode);
+      }
+      block.remove();
+      hasModifications = true;
+    });
+
+    function deleteEntireSection(spineIndex, sectionEl) {
+      const item = spineItems[spineIndex];
+      if (!item || item.deleted) return;
+
+      if (!confirm(`Deseja realmente excluir toda a seção "${item.href}" do livro?`)) return;
+
+      item.deleted = true;
+      sectionEl.remove();
+      pathToSectionMap.delete(item.fullPath);
+      hasModifications = true;
+
+      zip.remove(item.fullPath);
+
+      const manifestItem = opfDoc.querySelector(`manifest > item[id="${item.idref}"]`);
+      if (manifestItem) manifestItem.remove();
+
+      const spineRef = opfDoc.querySelector(`spine > itemref[idref="${item.idref}"]`);
+      if (spineRef) spineRef.remove();
+
+      if (ncxDoc) {
+        const ncxDir = getDirName(ncxPath);
+        ncxDoc.querySelectorAll('navPoint').forEach(navPoint => {
+          const contentEl = navPoint.querySelector('content');
+          if (contentEl) {
+            const src = normalizeZipPath(contentEl.getAttribute('src'));
+            if (resolvePath(ncxDir, src) === item.fullPath) {
+              navPoint.remove();
+            }
+          }
+        });
+      }
+
+      if (navDoc) {
+        const navDir = getDirName(navPath);
+        navDoc.querySelectorAll('a[href]').forEach(a => {
+          const href = normalizeZipPath(a.getAttribute('href'));
+          if (resolvePath(navDir, href) === item.fullPath) {
+            const li = a.closest('li');
+            if (li) li.remove();
+            else a.remove();
+          }
+        });
+      }
+
+      populateTocDropdown();
+    }
+
+    exportBtn.addEventListener('click', async () => {
+      if (!zip) return;
+      const serializer = new XMLSerializer();
+
+      for (const item of spineItems) {
+        if (item.deleted) continue;
+        const serialized = item.isXhtml
+          ? serializer.serializeToString(item.doc)
+          : '<!DOCTYPE html>\n' + item.doc.documentElement.outerHTML;
+        zip.file(item.fullPath, serialized);
+      }
+
+      zip.file(opfPath, serializer.serializeToString(opfDoc));
+      if (ncxDoc && ncxPath) {
+        zip.file(ncxPath, serializer.serializeToString(ncxDoc));
+      }
+      if (navDoc && navPath && !spineItems.find(s => s.fullPath === navPath && s.deleted)) {
+        zip.file(navPath, serializer.serializeToString(navDoc));
+      }
+
+      const blob = await zip.generateAsync({
+        type: 'blob',
+        mimeType: 'application/epub+zip',
+        compression: 'DEFLATE'
+      });
+
+      const downloadUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = `${originalFileName}-editado.epub`;
+      a.click();
+      URL.revokeObjectURL(downloadUrl);
+    });
+
+    // =========================================================================
+    // 3. LEITURA EM VOZ ALTA CONTÍNUA + VOZ SALVA NO LOCALSTORAGE
+    // =========================================================================
+    const synth = window.speechSynthesis;
+    const voiceSelect = document.getElementById('tts-voice');
+    const rateSelect = document.getElementById('tts-rate');
+    const playPauseBtn = document.getElementById('tts-play-pause');
+    const stopBtn = document.getElementById('tts-stop');
+    const ttsStatus = document.getElementById('tts-status');
+
+    let ttsQueue = [];
+    let currentTtsIndex = 0;
+    let isSpeaking = false;
+    let isPaused = false;
+    let currentUtterance = null; // Mantém referência para evitar coleta/interrupção inesperada
+
+    function getSavedVoiceName() {
+      try {
+        return localStorage.getItem(STORAGE_VOICE_KEY) || '';
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function saveVoiceName(name) {
+      try {
+        if (name) {
+          localStorage.setItem(STORAGE_VOICE_KEY, name);
+        }
+      } catch (_) {}
+    }
+
+    function populateVoices() {
+      if (!synth) return;
+      const voices = synth.getVoices();
+      if (!voices || voices.length === 0) return;
+
+      const savedVoice = getSavedVoiceName();
+      const previousSelected = voiceSelect.value || savedVoice;
+
+      voiceSelect.innerHTML = '';
+      const sorted = [...voices].sort((a, b) => {
+        const aPt = a.lang.toLowerCase().startsWith('pt') ? 1 : 0;
+        const bPt = b.lang.toLowerCase().startsWith('pt') ? 1 : 0;
+        return bPt - aPt || a.name.localeCompare(b.name);
+      });
+
+      let matched = false;
+      sorted.forEach((voice) => {
+        const opt = document.createElement('option');
+        opt.value = voice.name;
+        opt.textContent = `${voice.name} (${voice.lang})`;
+        if (previousSelected && voice.name === previousSelected) {
+          opt.selected = true;
+          matched = true;
+        }
+        voiceSelect.appendChild(opt);
+      });
+
+      if (!matched && sorted.length > 0) {
+        const defaultPt = sorted.find(v => v.lang.toLowerCase() === 'pt-br') || sorted[0];
+        defaultPt && (voiceSelect.value = defaultPt.name);
+      }
+
+      if (voiceSelect.value) {
+        saveVoiceName(voiceSelect.value);
+      }
+    }
+
+    populateVoices();
+    if (synth && synth.onvoiceschanged !== undefined) {
+      synth.onvoiceschanged = populateVoices;
+    }
+
+    voiceSelect.addEventListener('change', () => {
+      saveVoiceName(voiceSelect.value);
+      // Se estiver lendo, reinicia o bloco atual imediatamente com a nova voz
+      if (isSpeaking && ttsQueue.length > 0) {
+        const idx = currentTtsIndex;
+        startReadingFromQueue(ttsQueue, idx);
+      }
+    });
+
+    rateSelect.addEventListener('change', () => {
+      if (isSpeaking && ttsQueue.length > 0) {
+        const idx = currentTtsIndex;
+        startReadingFromQueue(ttsQueue, idx);
+      }
+    });
+
+    // Normaliza espaços preservando separação entre nós de texto
+    function normalizeTextSegment(str) {
+      return (str || '').replace(/\s+/g, ' ').trim();
+    }
+
+    // Encontra o elemento ancestral que melhor representa um bloco de leitura visual
+    function resolveBlockAnchor(node) {
+      const parent = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+      if (!parent) return container;
+      return (
+        parent.closest('p, h1, h2, h3, h4, h5, h6, li, blockquote, [data-editable-block]') ||
+        parent.closest('div') ||
+        parent.closest('.epub-section') ||
+        parent
+      );
+    }
+
+    // Extrai todo o texto do livro em ordem contínua, sem pular div/span e sem duplicar
+    function extractFullBookTextQueue() {
+      const queue = [];
+      const visitedTextNodes = new Set();
+
+      const walker = document.createTreeWalker(
+        container,
+        NodeFilter.SHOW_TEXT,
+        {
+          acceptNode(node) {
+            if (visitedTextNodes.has(node)) return NodeFilter.FILTER_REJECT;
+            const parent = node.parentElement;
+            if (!parent) return NodeFilter.FILTER_REJECT;
+
+            if (parent.closest('#welcome-screen, .delete-section-btn, button, select, script, style, noscript, svg')) {
+              return NodeFilter.FILTER_REJECT;
+            }
+
+            const section = parent.closest('.epub-section');
+            if (!section || !section.isConnected) {
+              return NodeFilter.FILTER_REJECT;
+            }
+
+            const clean = normalizeTextSegment(node.textContent);
+            return clean.length > 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+          }
+        }
+      );
+
+      let currentGroup = null;
+      let textNode;
+
+      while ((textNode = walker.nextNode())) {
+        visitedTextNodes.add(textNode);
+        const cleanText = normalizeTextSegment(textNode.textContent);
+        const anchorEl = resolveBlockAnchor(textNode);
+
+        // Agrupa nós dentro do mesmo parágrafo/bloco, mas evita blocos gigantes (> 900 chars)
+        // para que a leitura não trave ou perca o destaque por muito tempo
+        if (
+          currentGroup &&
+          currentGroup.element === anchorEl &&
+          currentGroup.text.length + cleanText.length < 900
+        ) {
+          currentGroup.text += ' ' + cleanText;
+          currentGroup.nodes.push(textNode);
+        } else {
+          currentGroup = {
+            element: anchorEl,
+            text: cleanText,
+            nodes: [textNode]
+          };
+          queue.push(currentGroup);
+        }
+      }
+
+      return queue;
+    }
+
+    function findFirstVisibleBlockIndex(queue) {
+      if (!queue || queue.length === 0) return 0;
+      const areaRect = scrollArea.getBoundingClientRect();
+      for (let i = 0; i < queue.length; i++) {
+        const rect = queue[i].element.getBoundingClientRect();
+        if (rect.bottom >= areaRect.top + 24) {
+          return i;
+        }
+      }
+      return 0;
+    }
+
+    function clearReadingHighlights() {
+      document.querySelectorAll('.tts-reading').forEach(el => el.classList.remove('tts-reading'));
+    }
+
+    function startReadingFromQueue(queue, startIndex = 0) {
+      if (!synth) {
+        ttsStatus.textContent = 'Leitura em voz alta não suportada neste navegador.';
+        return;
+      }
+      if (!queue || queue.length === 0) {
+        ttsStatus.textContent = 'Nenhum texto encontrado para leitura.';
+        ttsBar.classList.add('visible');
+        return;
+      }
+
+      synth.cancel();
+      clearReadingHighlights();
+
+      ttsQueue = queue;
+      currentTtsIndex = Math.max(0, Math.min(startIndex, ttsQueue.length - 1));
+      isSpeaking = true;
+      isPaused = false;
+      currentUtterance = null;
+
+      ttsBar.classList.add('visible');
+      toggleTtsBtn.classList.add('active');
+      playPauseBtn.textContent = '⏸️ Pausar';
+
+      speakNextInQueue();
+    }
+
+    toggleTtsBtn.addEventListener('click', () => {
+      const queue = extractFullBookTextQueue();
+      const startIdx = findFirstVisibleBlockIndex(queue);
+      startReadingFromQueue(queue, startIdx);
+    });
+
+    function speakNextInQueue() {
+      clearReadingHighlights();
+
+      if (!isSpeaking || currentTtsIndex >= ttsQueue.length) {
+        stopTTS();
+        return;
+      }
+
+      const currentItem = ttsQueue[currentTtsIndex];
+      if (!currentItem || !currentItem.text) {
+        currentTtsIndex++;
+        speakNextInQueue();
+        return;
+      }
+
+      if (currentItem.element && currentItem.element.isConnected) {
+        currentItem.element.classList.add('tts-reading');
+        currentItem.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+
+      ttsStatus.textContent = `Lendo trecho ${currentTtsIndex + 1} de ${ttsQueue.length}`;
+
+      const utterance = new SpeechSynthesisUtterance(currentItem.text);
+      currentUtterance = utterance;
+
+      const voices = synth.getVoices();
+      const targetVoiceName = voiceSelect.value || getSavedVoiceName();
+      const selectedVoice = voices.find(v => v.name === targetVoiceName);
+      if (selectedVoice) {
+        utterance.voice = selectedVoice;
+        utterance.lang = selectedVoice.lang;
+      } else {
+        utterance.lang = 'pt-BR';
+      }
+
+      utterance.rate = parseFloat(rateSelect.value) || 1;
+
+      let advanced = false;
+      const advanceOnce = () => {
+        if (advanced) return;
+        advanced = true;
+        if (isSpeaking && !isPaused) {
+          currentTtsIndex++;
+          speakNextInQueue();
+        }
+      };
+
+      utterance.onend = () => {
+        advanceOnce();
+      };
+
+      utterance.onerror = (e) => {
+        if (e && (e.error === 'interrupted' || e.error === 'canceled')) {
+          return;
+        }
+        advanceOnce();
+      };
+
+      try {
+        synth.speak(utterance);
+      } catch (_) {
+        advanceOnce();
+      }
+    }
+
+    function stopTTS() {
+      isSpeaking = false;
+      isPaused = false;
+      currentUtterance = null;
+      if (synth) {
+        try {
+          synth.cancel();
+        } catch (_) {}
+      }
+      clearReadingHighlights();
+      ttsStatus.textContent = 'Leitura parada';
+      playPauseBtn.textContent = '▶️ Retomar';
+    }
+
+    playPauseBtn.addEventListener('click', () => {
+      if (!synth) return;
+
+      if (!isSpeaking) {
+        const queue = extractFullBookTextQueue();
+        startReadingFromQueue(queue, currentTtsIndex || 0);
+        return;
+      }
+
+      if (!isPaused) {
+        isPaused = true;
+        playPauseBtn.textContent = '▶️ Continuar';
+        ttsStatus.textContent = 'Pausado';
+        try {
+          synth.cancel();
+        } catch (_) {}
+      } else {
+        isPaused = false;
+        playPauseBtn.textContent = '⏸️ Pausar';
+        speakNextInQueue();
+      }
+    });
+
+    stopBtn.addEventListener('click', stopTTS);
+
+    document.addEventListener('mouseup', (e) => {
+      if (isEditMode) return;
+      const selection = window.getSelection();
+      const selectedText = selection ? selection.toString().trim() : '';
+
+      if (
+        selectedText.length > 0 &&
+        selection.anchorNode &&
+        container.contains(selection.anchorNode)
+      ) {
+        const range = selection.getRangeAt(0);
+        const rect = range.getBoundingClientRect();
+        selectionPopup.style.display = 'block';
+        selectionPopup.style.top = `${Math.max(10, rect.top - 38)}px`;
+        selectionPopup.style.left = `${Math.max(10, Math.min(rect.left, window.innerWidth - 160))}px`;
+      } else if (e.target !== selectionPopup) {
+        selectionPopup.style.display = 'none';
+      }
+    });
+
+    selectionPopup.addEventListener('click', () => {
+      const selection = window.getSelection();
+      selectionPopup.style.display = 'none';
+      if (!selection || !selection.rangeCount) return;
+
+      const range = selection.getRangeAt(0);
+      const startContainer = range.startContainer;
+      const startOffset = range.startOffset;
+      const anchorEl = resolveBlockAnchor(startContainer);
+
+      const queue = extractFullBookTextQueue();
+      if (queue.length === 0) return;
+
+      let startIndex = -1;
+      if (anchorEl) {
+        startIndex = queue.findIndex(
+          item => item.element === anchorEl || anchorEl.contains(item.element) || item.element.contains(anchorEl)
+        );
+      }
+
+      if (startIndex !== -1) {
+        const item = queue[startIndex];
+        if (startContainer.nodeType === Node.TEXT_NODE) {
+          const fromOffset = normalizeTextSegment(startContainer.textContent.substring(startOffset));
+          const nodeIdx = item.nodes ? item.nodes.indexOf(startContainer) : -1;
+
+          if (nodeIdx !== -1) {
+            const parts = [];
+            if (fromOffset) parts.push(fromOffset);
+            for (let k = nodeIdx + 1; k < item.nodes.length; k++) {
+              const t = normalizeTextSegment(item.nodes[k].textContent);
+              if (t) parts.push(t);
+            }
+            if (parts.length > 0) {
+              queue[startIndex] = {
+                ...item,
+                text: parts.join(' ')
+              };
+            }
+          } else {
+            const snippet = normalizeTextSegment(selection.toString());
+            const pos = item.text.indexOf(snippet);
+            if (pos > 0) {
+              queue[startIndex] = {
+                ...item,
+                text: item.text.substring(pos)
+              };
+            }
+          }
+        }
+
+        selection.removeAllRanges();
+        startReadingFromQueue(queue, startIndex);
+        return;
+      }
+
+      startReadingFromQueue(queue, findFirstVisibleBlockIndex(queue));
+    });
+
+    // =========================================================================
+    // 4. CONTROLES DE ARQUIVO E APARÊNCIA
+    // =========================================================================
+    fileInput.addEventListener('change', e => loadEpub(e.target.files[0]));
+
+    document.getElementById('font-inc').addEventListener('click', () => {
+      currentFontSize += 2;
+      container.style.fontSize = `${currentFontSize}px`;
+    });
+
+    document.getElementById('font-dec').addEventListener('click', () => {
+      if (currentFontSize > 12) {
+        currentFontSize -= 2;
+        container.style.fontSize = `${currentFontSize}px`;
+      }
+    });
+
+    document.getElementById('theme-select').addEventListener('change', e => {
+      const theme = e.target.value;
+      document.body.className = theme === 'light' ? '' : `${theme}-theme`;
+      if (isEditMode) document.body.classList.add('edit-mode');
+    });
+  </script>
+</body>
+</html>
